@@ -712,44 +712,46 @@ footer {
 }
 
 
-/* Per-game live player badges */
-.game-player-count {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    z-index: 5;
+/* Live visitor counter */
+.online-counter {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 9px;
-    border: 1px solid rgba(255,255,255,.16);
-    border-radius: 999px;
-    background: rgba(0,0,0,.82);
-    color: #f8fafc;
-    font-size: 11px;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 13px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius);
+    background: #171717;
+    color: #f1f5f9;
+    font-size: 13px;
     font-weight: 700;
-    line-height: 1;
-    pointer-events: none;
     white-space: nowrap;
-    backdrop-filter: blur(8px);
+    box-shadow: var(--shadow-sm);
 }
-.game-player-count .game-player-dot {
-    width: 7px;
-    height: 7px;
-    flex: 0 0 7px;
+.online-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
     border-radius: 50%;
-    background: #94a3b8;
+    background: #f59e0b;
+    box-shadow: 0 0 8px currentColor;
 }
-.game-player-count.is-live .game-player-dot {
+.online-counter.is-live .online-dot {
     background: #22c55e;
-    box-shadow: 0 0 7px #22c55e;
+    color: #22c55e;
 }
-.game-player-count.is-error { color: #fca5a5; }
+.online-counter.is-error .online-dot {
+    background: #ef4444;
+    color: #ef4444;
+}
+@media (max-width: 768px) {
+    .online-counter { min-height: 40px; }
+}
 
     </style>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#000000">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 	<script data-cfasync="false"
 	src="https://abscloud.org/1/8a3893857abf15621b3f9cfa37427b68">	
 	</script>
@@ -781,6 +783,10 @@ footer {
                 <button id="settings" class="control-button" title="Settings!">
                     <img src="setting.png" alt="settings">
                 </button>
+                <div id="onlineCounter" class="online-counter" title="People currently connected to VEXO-GN" aria-live="polite">
+                    <span class="online-dot"></span>
+                    <span id="onlineCount">Connecting...</span>
+                </div>
             </div>
         </div>
     </header>
@@ -863,129 +869,6 @@ const htmlURL = "https://cdn.jsdelivr.net/gh/elithebest222-gg/html@main";
 let zones = [];
 let popularityData = {};
 const featuredContainer = document.getElementById('featuredZones');
-
-// Each game gets its own Supabase Realtime Presence channel. Cards only listen
-// while visible; the active game itself announces a presence while it is open.
-const VEXO_SUPABASE_URL = "https://hmudigdcfkysjyfvp.supabase.co";
-const VEXO_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJIUzI1NiIsInJlZiI6ImhtdWRpZ2RjZmt5c2p5ZnZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5MTk1MTQsImV4cCI6MjExMTQ5NTUxNH0.BxdDVHA8zs4-iiKJekQCD7fs33Iq3IBh-MacK_6OS4o";
-let vexoPresenceClient = null;
-let activeGamePresence = null;
-let activeGamePresenceId = null;
-const gameCardPresenceChannels = new WeakMap();
-const gameCardPresenceObservers = new WeakMap();
-
-function cleanupGamePlayerCounters(root) {
-    root.querySelectorAll('.zone-item').forEach(card => {
-        const observer = gameCardPresenceObservers.get(card);
-        if (observer) observer.disconnect();
-        gameCardPresenceObservers.delete(card);
-        const channel = gameCardPresenceChannels.get(card);
-        if (channel) {
-            gameCardPresenceChannels.delete(card);
-            try { getVexoPresenceClient()?.removeChannel(channel); } catch (_) {}
-        }
-    });
-}
-
-function getVexoPresenceClient() {
-    if (vexoPresenceClient) return vexoPresenceClient;
-    if (!window.supabase || !window.supabase.createClient) return null;
-    vexoPresenceClient = window.supabase.createClient(VEXO_SUPABASE_URL, VEXO_SUPABASE_ANON_KEY);
-    return vexoPresenceClient;
-}
-
-function gamePresenceTopic(id) {
-    return `vexo-game-${String(id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
-}
-
-function attachGamePlayerCounter(card, game) {
-    const badge = document.createElement('div');
-    badge.className = 'game-player-count';
-    badge.innerHTML = '<span class="game-player-dot"></span><span>0 playing</span>';
-    badge.title = 'Live players currently playing this game';
-    card.appendChild(badge);
-
-    const startListening = () => {
-        if (gameCardPresenceChannels.has(card)) return;
-        const client = getVexoPresenceClient();
-        if (!client) {
-            badge.lastElementChild.textContent = 'Live count unavailable';
-            badge.classList.add('is-error');
-            return;
-        }
-        const channel = client.channel(gamePresenceTopic(game.id));
-        const update = () => {
-            const presence = channel.presenceState();
-            const count = Object.values(presence).reduce((sum, sessions) => sum + (Array.isArray(sessions) ? sessions.length : 0), 0);
-            badge.lastElementChild.textContent = `${count.toLocaleString()} playing`;
-            badge.classList.add('is-live');
-            badge.classList.remove('is-error');
-            badge.title = `${count} active player${count === 1 ? '' : 's'} in ${game.name}`;
-        };
-        gameCardPresenceChannels.set(card, channel);
-        channel.on('presence', { event: 'sync' }, update).subscribe(status => {
-            if (status === 'SUBSCRIBED') update();
-            else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-                badge.lastElementChild.textContent = 'Count unavailable';
-                badge.classList.add('is-error');
-                badge.classList.remove('is-live');
-            }
-        });
-    };
-
-    const stopListening = () => {
-        const channel = gameCardPresenceChannels.get(card);
-        if (!channel) return;
-        gameCardPresenceChannels.delete(card);
-        try { getVexoPresenceClient()?.removeChannel(channel); } catch (_) {}
-    };
-
-    if ('IntersectionObserver' in window) {
-        const observer = new IntersectionObserver(entries => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) startListening();
-                else stopListening();
-            });
-        }, { rootMargin: '120px' });
-        gameCardPresenceObservers.set(card, observer);
-        observer.observe(card);
-    } else {
-        startListening();
-    }
-}
-
-async function startGamePresence(gameId) {
-    await stopGamePresence();
-    const client = getVexoPresenceClient();
-    if (!client) return;
-    const sessionKey = (window.crypto && crypto.randomUUID)
-        ? crypto.randomUUID()
-        : `vexo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const channel = client.channel(gamePresenceTopic(gameId), {
-        config: { presence: { key: sessionKey } }
-    });
-    activeGamePresence = channel;
-    activeGamePresenceId = String(gameId);
-    channel.subscribe(async status => {
-        if (status === 'SUBSCRIBED') {
-            try { await channel.track({ playing: true, joined_at: new Date().toISOString() }); }
-            catch (error) { console.warn('Could not publish game presence:', error); }
-        }
-    });
-}
-
-async function stopGamePresence() {
-    const channel = activeGamePresence;
-    activeGamePresence = null;
-    activeGamePresenceId = null;
-    if (!channel) return;
-    try { await channel.untrack(); } catch (_) {}
-    try { await getVexoPresenceClient()?.removeChannel(channel); } catch (_) {}
-}
-
-window.addEventListener('pagehide', () => {
-    try { activeGamePresence?.untrack(); } catch (_) {}
-});
 function toTitleCase(str) {
   return str.replace(
     /\w\S*/g,
@@ -1185,7 +1068,6 @@ function checkAnnouncements() {
 }
 
 function displayFeaturedZones(featuredZones) {
-    cleanupGamePlayerCounters(featuredContainer);
     featuredContainer.innerHTML = "";
     featuredZones.forEach((file, index) => {
         const zoneItem = document.createElement("div");
@@ -1197,7 +1079,6 @@ function displayFeaturedZones(featuredZones) {
         img.loading = "lazy";
         img.className = "lazy-zone-img";
         zoneItem.appendChild(img);
-        attachGamePlayerCounter(zoneItem, file);
         const button = document.createElement("button");
         button.textContent = file.name;
         button.onclick = (event) => {
@@ -1233,7 +1114,6 @@ function displayFeaturedZones(featuredZones) {
     });
 }
 function displayZones(zones) {
-    cleanupGamePlayerCounters(container);
     container.innerHTML = "";
     zones.forEach((file, index) => {
         const zoneItem = document.createElement("div");
@@ -1245,7 +1125,6 @@ function displayZones(zones) {
         img.loading = "lazy";
         img.className = "lazy-zone-img";
         zoneItem.appendChild(img);
-        attachGamePlayerCounter(zoneItem, file);
         const button = document.createElement("button");
         button.textContent = file.name;
         button.onclick = (event) => {
@@ -1309,7 +1188,6 @@ function openZone(file) {
     } else {
         const url = file.url.replace("{COVER_URL}", coverURL).replace("{HTML_URL}", htmlURL);
         fetch(url+"?t="+Date.now()).then(response => response.text()).then(html => {
-            startGamePresence(file.id);
             if (zoneFrame.contentDocument === null) {
                 zoneFrame = document.createElement("iframe");
                 zoneFrame.id = "zoneFrame";
@@ -1348,7 +1226,6 @@ function aboutBlank() {
 }
 
 function closeZone() {
-    stopGamePresence();
     zoneViewer.hidden = false;
     zoneViewer.style.display = "none";
     zoneViewer.removeChild(zoneFrame);
@@ -1870,7 +1747,73 @@ HTMLCanvasElement.prototype.toDataURL = function (...args) {
       navigator.serviceWorker.register(location.protocol + '//' + location.hostname + '/sw.js')
     </script>
 
+    <!-- VEXO-GN live visitor count (Supabase Realtime Presence) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+      (() => {
+        // Create a free Supabase project, then paste its Project URL and anon/public key here.
+        // These are public browser credentials; never put a service_role key in this file.
+        const SUPABASE_URL = "https://hmudigoddjcfkysjyfvp.supabase.co";
+        const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhtdWRpZ29kZGpjZmt5c2p5ZnZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5MTk1MTQsImV4cCI6MjExMTQ5NTUxNH0.BxdDVHA8zs4-iiKJekQCD7fs33Iq3IBh-MacK_6OS4o";
 
+        const counter = document.getElementById("onlineCounter");
+        const countLabel = document.getElementById("onlineCount");
+        if (!counter || !countLabel) return;
+
+        if (SUPABASE_URL.includes("PASTE_YOUR_") || SUPABASE_ANON_KEY.includes("PASTE_YOUR_")) {
+          countLabel.textContent = "Set up online count";
+          counter.title = "Add your Supabase project URL and anon key to enable the live count.";
+          return;
+        }
+
+        if (!window.supabase || typeof window.supabase.createClient !== "function") {
+          countLabel.textContent = "Count unavailable";
+          counter.classList.add("is-error");
+          return;
+        }
+
+        try {
+          const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+          const sessionKey = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : "vexo-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+
+          const channel = client.channel("vexo-gn-live-visitors", {
+            config: { presence: { key: sessionKey } }
+          });
+
+          const updateCount = () => {
+            const presence = channel.presenceState();
+            const total = Object.keys(presence).length;
+            countLabel.textContent = `${total.toLocaleString()} online`;
+            counter.classList.add("is-live");
+            counter.classList.remove("is-error");
+            counter.title = `${total} active website session${total === 1 ? "" : "s"} right now`;
+          };
+
+          channel
+            .on("presence", { event: "sync" }, updateCount)
+            .subscribe(async (status) => {
+              if (status === "SUBSCRIBED") {
+                await channel.track({ connected_at: new Date().toISOString() });
+                updateCount();
+              } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+                countLabel.textContent = "Count unavailable";
+                counter.classList.remove("is-live");
+                counter.classList.add("is-error");
+              }
+            });
+
+          window.addEventListener("beforeunload", () => {
+            try { channel.untrack(); } catch (_) {}
+          });
+        } catch (error) {
+          console.error("VEXO-GN online counter failed:", error);
+          countLabel.textContent = "Count unavailable";
+          counter.classList.add("is-error");
+        }
+      })();
+    </script>
 
 </body>
 </html>
