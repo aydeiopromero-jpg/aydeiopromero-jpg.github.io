@@ -710,6 +710,45 @@ footer {
 .info-button svg {
     display: block;
 }
+
+
+/* Live visitor counter */
+.online-counter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 13px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius);
+    background: #171717;
+    color: #f1f5f9;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
+}
+.online-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 8px currentColor;
+}
+.online-counter.is-live .online-dot {
+    background: #22c55e;
+    color: #22c55e;
+}
+.online-counter.is-error .online-dot {
+    background: #ef4444;
+    color: #ef4444;
+}
+@media (max-width: 768px) {
+    .online-counter { min-height: 40px; }
+}
+
     </style>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#000000">
@@ -744,6 +783,10 @@ footer {
                 <button id="settings" class="control-button" title="Settings!">
                     <img src="setting.png" alt="settings">
                 </button>
+                <div id="onlineCounter" class="online-counter" title="People currently connected to VEXO-GN" aria-live="polite">
+                    <span class="online-dot"></span>
+                    <span id="onlineCount">Connecting...</span>
+                </div>
             </div>
         </div>
     </header>
@@ -1703,5 +1746,74 @@ HTMLCanvasElement.prototype.toDataURL = function (...args) {
     <script>
       navigator.serviceWorker.register(location.protocol + '//' + location.hostname + '/sw.js')
     </script>
+
+    <!-- VEXO-GN live visitor count (Supabase Realtime Presence) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+      (() => {
+        // Create a free Supabase project, then paste its Project URL and anon/public key here.
+        // These are public browser credentials; never put a service_role key in this file.
+        const SUPABASE_URL = "https://hmudigoddjcfkysjyfvp.supabase.co";
+        const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhtdWRpZ29kZGpjZmt5c2p5ZnZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5MTk1MTQsImV4cCI6MjExMTQ5NTUxNH0.BxdDVHA8zs4-iiKJekQCD7fs33Iq3IBh-MacK_6OS4o";
+
+        const counter = document.getElementById("onlineCounter");
+        const countLabel = document.getElementById("onlineCount");
+        if (!counter || !countLabel) return;
+
+        if (SUPABASE_URL.includes("PASTE_YOUR_") || SUPABASE_ANON_KEY.includes("PASTE_YOUR_")) {
+          countLabel.textContent = "Set up online count";
+          counter.title = "Add your Supabase project URL and anon key to enable the live count.";
+          return;
+        }
+
+        if (!window.supabase || typeof window.supabase.createClient !== "function") {
+          countLabel.textContent = "Count unavailable";
+          counter.classList.add("is-error");
+          return;
+        }
+
+        try {
+          const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+          const sessionKey = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : "vexo-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+
+          const channel = client.channel("vexo-gn-live-visitors", {
+            config: { presence: { key: sessionKey } }
+          });
+
+          const updateCount = () => {
+            const presence = channel.presenceState();
+            const total = Object.keys(presence).length;
+            countLabel.textContent = `${total.toLocaleString()} online`;
+            counter.classList.add("is-live");
+            counter.classList.remove("is-error");
+            counter.title = `${total} active website session${total === 1 ? "" : "s"} right now`;
+          };
+
+          channel
+            .on("presence", { event: "sync" }, updateCount)
+            .subscribe(async (status) => {
+              if (status === "SUBSCRIBED") {
+                await channel.track({ connected_at: new Date().toISOString() });
+                updateCount();
+              } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+                countLabel.textContent = "Count unavailable";
+                counter.classList.remove("is-live");
+                counter.classList.add("is-error");
+              }
+            });
+
+          window.addEventListener("beforeunload", () => {
+            try { channel.untrack(); } catch (_) {}
+          });
+        } catch (error) {
+          console.error("VEXO-GN online counter failed:", error);
+          countLabel.textContent = "Count unavailable";
+          counter.classList.add("is-error");
+        }
+      })();
+    </script>
+
 </body>
 </html>
