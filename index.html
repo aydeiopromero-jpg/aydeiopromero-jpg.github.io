@@ -755,8 +755,8 @@ footer {
 (() => {
     const ADS_KEY = "ads:enableAds";
     const LAST_OPEN_KEY = "ads:lastAdOpenAt";
-    const COOLDOWN_MS = 10 * 1000; // 10 seconds
-    const SMARTLINK = "https://auctionr.org/4/b98b8e0988ef91c377f430e770e6f63e";
+    const COOLDOWN_MS = 1 * 60 * 1000; // 1 minute
+    const SMARTLINK = "https://araplhn.org/4/d8022051e8b745d1133a6c3c2b45c56c";
 
     document.addEventListener("click", () => {
         const isEnabled = (localStorage.getItem(ADS_KEY) || "yes") === "yes";
